@@ -1,13 +1,25 @@
-// Boost X daily 20261231 entry — deterministic post list exporter for competition boost-x-daily-20261231-2000.
+// Boost X Daily entry (2026-12-31 period) — reads the bundled post list and writes it out.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const postsPath = join(here, "POSTS.json");
+const repoDir = path.dirname(fileURLToPath(import.meta.url));
+const outputDirInput = process.env.MAKEFUN_OUTPUT_DIR ?? process.argv[2];
 
-const raw = readFileSync(postsPath, "utf8");
-const parsed: unknown = JSON.parse(raw);
+if (!outputDirInput) {
+  throw new Error(
+    "Missing output directory: set MAKEFUN_OUTPUT_DIR or pass it as argv[2].",
+  );
+}
+
+const outputDir = path.resolve(outputDirInput);
+
+if (outputDir === path.resolve(repoDir)) {
+  throw new Error("Output directory must not be the repository directory.");
+}
+
+const postsPath = path.join(repoDir, "POSTS.json");
+const parsed: unknown = JSON.parse(readFileSync(postsPath, "utf8"));
 
 if (
   typeof parsed !== "object" ||
@@ -15,32 +27,25 @@ if (
   !("posts" in parsed) ||
   !Array.isArray((parsed as { posts: unknown }).posts)
 ) {
-  throw new Error('POSTS.json must be an object of the form {"posts":[...]}');
+  throw new Error('POSTS.json must be an object of the form {"posts":[...]}.');
 }
 
-const posts = (parsed as { posts: unknown[] }).posts.map((value, index) => {
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(`POSTS.json posts[${index}] must be a non-empty string`);
-  }
-  return value.trim();
-});
+const posts = (parsed as { posts: unknown[] }).posts;
 
-const outputDirInput =
-  process.env.MAKEFUN_OUTPUT_DIR?.trim() || process.argv[2]?.trim();
-if (!outputDirInput || outputDirInput.trim() === "") {
-  throw new Error(
-    "Set MAKEFUN_OUTPUT_DIR or pass an output directory as argv[2]; refusing to write into the repo directory.",
-  );
+if (
+  posts.length === 0 ||
+  !posts.every((post) => typeof post === "string" && post.trim().length > 0)
+) {
+  throw new Error("POSTS.json posts must be a non-empty array of non-empty strings.");
 }
 
-const outputDir = resolve(outputDirInput);
-if (outputDir === resolve(here)) {
-  throw new Error("Output directory must not be the repo directory.");
-}
+const urls = posts as string[];
 
 mkdirSync(outputDir, { recursive: true });
+writeFileSync(
+  path.join(outputDir, "posts.txt"),
+  `${urls.length}\n${urls.join("\n")}\n`,
+  "utf8",
+);
 
-const lines = [String(posts.length), ...posts];
-writeFileSync(join(outputDir, "posts.txt"), lines.join("\n") + "\n", "utf8");
-
-console.log(`Wrote ${posts.length} post(s) to ${join(outputDir, "posts.txt")}`);
+console.log(`Wrote ${urls.length} post URLs to posts.txt.`);
